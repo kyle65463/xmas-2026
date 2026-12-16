@@ -107,7 +107,7 @@ h1, h2, h3 { text-wrap: balance; }
   html, body { overflow: hidden; overscroll-behavior: none; }
   .tp-app { display: block; }
   .tp-top { position: fixed; inset: 0 0 auto 0; z-index: 10; }
-  .tp-map { position: fixed; inset: var(--top-h) 0 0 0; z-index: 0; }
+  .tp-map { position: fixed; inset: var(--top-h) 0 0 0; z-index: 0; background: var(--bg); } /* iOS 的 Safari 拿貼著畫面底的固定元素的底色塗它的工具列：要和卡片同色，不能是地圖的米色 */
   .tp-screen { padding: var(--s4) var(--s4) var(--s9); gap: var(--s7); }
   .tp-screen > .tp-hero:first-child, .tp-screen > .tp-guide-hero:first-child { margin-top: calc(-1 * var(--s4)); }
   .tp-row { grid-template-columns: 64px 1fr; gap: var(--s3); }

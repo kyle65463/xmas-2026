@@ -3,10 +3,10 @@
 // 畫面（網址的 hash）：#/ 整趟、#/city/<城市> 這裡有什麼、#/day/<日期> 一天。任何畫面後面加 /p/<地點>，就在面板旁邊開那個地點的卡，
 // 主畫面不換（像 Google Maps）。頂列一直看得到：城市和每一天。
 // 旅途中（今天在這趟的日期裡）打開沒有指定畫面時，直接到今天。
-import { createMap, arc } from "./map.js?v=7a391a99";
-import { icon } from "./icons.js?v=7a391a99";
-import { createSheet } from "./sheet.js?v=7a391a99";
-import { buildSchedule, showAt, hm, tzOf, offsetOf } from "./schedule.js?v=7a391a99";
+import { createMap, arc } from "./map.js?v=42b46a74";
+import { icon } from "./icons.js?v=42b46a74";
+import { createSheet } from "./sheet.js?v=42b46a74";
+import { buildSchedule, showAt, hm, tzOf, offsetOf } from "./schedule.js?v=42b46a74";
 
 const base = document.body.dataset.trip || "assets/";
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -1658,6 +1658,8 @@ async function drawMap(r, { refit = true } = {}) {
   map.showHotels(hotelGroups(r));
   // 手機的地圖平常少寫字（Kyle：「地圖上字很花」）：一天頁只寫主角，城市頁寫前三個重點，導覽和標記頁寫這張講的；放大才寫其他的
   for (const p of pins) p.named = r.kind === "day" ? p.anchor : typeof p.n === "number" ? p.n <= 3 : true;
+  // 名字前面的城市名拿掉（「紐倫堡皇帝堡」寫「皇帝堡」）：已經在這座城市裡了；點開的地點卡寫全名
+  if (phone()) for (const p of pins) { const c = cityName(P[p.id]?.city).zh; if (p.label.startsWith(c) && [...p.label].length - [...c].length >= 3) p.label = p.label.slice(c.length); }
   map.setPins(pins);
   const g = r.city ? guideOf(r.city) : null;
   const inCity = ["city", "tour", "mark"].includes(r.kind);
@@ -1667,7 +1669,7 @@ async function drawMap(r, { refit = true } = {}) {
   map.showArea(areasOn);
   map.setFeatures(inCity ? featuresOf(r.city) : []);
   map.showFeatures(featuresOn);
-  map.setRoute([...(r.kind === "day" ? [] : trainLines()), ...lines]); // 一天頁只畫這天要搭的車，別天的火車線不畫
+  map.setRoute([...(r.kind === "day" || (phone() && r.kind !== "trip") ? [] : trainLines()), ...lines]); // 一天頁只畫這天要搭的車，別天的火車線不畫；手機的城市頁也不畫
   // 整趟所有的地點；這一頁有編號的不在圖層裡再畫一次
   const pinned = new Set(pins.map((p) => p.id));
   const rank = placeRank();

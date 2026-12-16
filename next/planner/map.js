@@ -409,11 +409,10 @@ class TripMap {
     const taken = [];
     const SIDES = [["top", 0, 1], ["bottom", 0, -1], ["left", 1, 0], ["right", -1, 0], ["top-left", 0.75, 0.75], ["top-right", -0.75, 0.75], ["bottom-left", 0.75, -0.75], ["bottom-right", -0.75, -0.75]];
     for (const q of [...pts].sort((a, b) => (b.p.anchor ? 1 : 0) - (a.p.anchor ? 1 : 0) || a.p.n - b.p.n)) {
-      const lines = labelLines(q.p.label).split("\n"), w = Math.max(...lines.map(textW)), h = lines.length * 15.5, near = r(q.p) + 3;
+      const lines = labelLines(q.p.label).split("\n"), w = Math.max(...lines.map(textW)), h = lines.length * 15.5, d = r(q.p) + 3;
       q.anchor = null;
       if (!close && !q.p.named) continue;
-      // 手機上主角的名字一定要寫：貼著圓的八個方向都放不下時，再往外移一點找
-      for (const [anchor, sx, sy, d] of (this.calm && q.p.anchor ? [0, 14, 28, 42] : [0]).flatMap((more) => SIDES.map((x) => [...x, near + more]))) {
+      for (const [anchor, sx, sy] of SIDES) {
         const cx = q.x + sx * d + Math.sign(sx) * (w / 2), cy = q.y + sy * d + Math.sign(sy) * (h / 2);
         const rect = { l: cx - w / 2 - 2, r: cx + w / 2 + 2, t: cy - h / 2 - 1, b: cy + h / 2 + 1 };
         if (rect.l < 12 || rect.r > W - 12 || rect.t < 4 || rect.b > H - 4) continue;
