@@ -1077,7 +1077,7 @@ span.tp-ob.tp-ob.is-start { margin-left: -0.62em; }
 @media (max-width: 860px) {
   .tp-toast { left: var(--s4); right: var(--s4); max-width: none; transform: translateY(140%); }
   .tp-toast.is-shown { transform: translateY(0); }
-  .tp-legend[open] > :not(summary) { max-height: 44dvh; overflow-y: auto; }
+  .tp-legend[open] > :not(summary) { max-height: calc(100dvh - var(--top-h) - var(--map-cover) - 76px); overflow-y: auto; }
 }
 
 /* 時間條上的一段 Ride（出發到抵達），條下面的說明有同色的記號 */
@@ -1157,10 +1157,8 @@ span.tp-ob.tp-ob.is-start { margin-left: -0.62em; }
   .tp-more { display: flex; align-items: center; justify-content: center; gap: 4px; height: 44px; border: 1px solid var(--line); border-radius: var(--r-pill); font-size: var(--fs-small); font-weight: 700; }
   .tp-more .tp-icon { width: 16px; height: 16px; transform: rotate(90deg); }
 
-  /* 地圖：圖例收成一顆圓鈕；沒放大時飯店和車站只留圖示，名字放大才寫 */
-  .tp-legend > summary { width: 40px; height: 40px; justify-content: center; padding: 0; }
-  .tp-legend > summary span { display: none; }
-  .tp-legend > summary .tp-icon { width: 18px; height: 18px; }
+  /* 地圖：沒放大時飯店和車站只留圖示，名字放大才寫 */
+  .tp-legend > summary { height: 40px; }
   .tp-mapctl { flex-direction: row; gap: var(--s2); right: 10px; }
   .tp-mapbtn { order: 2; height: 40px; }
   .tp-map.is-calm .tp-pin.is-base .tp-pin-label, .tp-map.is-calm .tp-pin.is-quiet-station .tp-pin-label { display: none; }

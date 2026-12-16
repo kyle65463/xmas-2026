@@ -3,10 +3,10 @@
 // 畫面（網址的 hash）：#/ 整趟、#/city/<城市> 這裡有什麼、#/day/<日期> 一天。任何畫面後面加 /p/<地點>，就在面板旁邊開那個地點的卡，
 // 主畫面不換（像 Google Maps）。頂列一直看得到：城市和每一天。
 // 旅途中（今天在這趟的日期裡）打開沒有指定畫面時，直接到今天。
-import { createMap, arc } from "./map.js?v=42b46a74";
-import { icon } from "./icons.js?v=42b46a74";
-import { createSheet } from "./sheet.js?v=42b46a74";
-import { buildSchedule, showAt, hm, tzOf, offsetOf } from "./schedule.js?v=42b46a74";
+import { createMap, arc } from "./map.js?v=954a5b4a";
+import { icon } from "./icons.js?v=954a5b4a";
+import { createSheet } from "./sheet.js?v=954a5b4a";
+import { buildSchedule, showAt, hm, tzOf, offsetOf } from "./schedule.js?v=954a5b4a";
 
 const base = document.body.dataset.trip || "assets/";
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -27,6 +27,7 @@ const cardEl = document.querySelector(".tp-card") || app.appendChild(Object.assi
 mapEl.setAttribute("data-check-ignore", "frame:dup-label,frame:overlap,shift:stable 地圖上的名字就是清單裡的地點；舊城裡靠很近的地點本來就會疊，放大就分開；每一頁框的範圍不同，地圖上的東西跟著移");
 top.setAttribute("data-check-ignore", "block-gap 頂列和地圖是 app 的框，本來就貼著（像 Google Maps）");
 const dock = app.appendChild(Object.assign(document.createElement("div"), { className: "tp-dock", hidden: true })); // 手機：導覽、標記頁下面固定的一列
+panel.setAttribute("data-check-ignore", "shift:step,shift:stable 手機上面板是可以拉的卡片：升降、地點卡打開時讓開，都是刻意的動畫");
 const narrow = matchMedia("(max-width: 860px)");
 const phone = () => narrow.matches;
 // 「今天」照看的那台裝置的時區：出發前是倫敦，到了德國、奧地利手機自己換成當地時間
@@ -324,7 +325,7 @@ function renderCard(r) {
   document.body.classList.toggle("has-card", !!p);
   if (!p) { closeCard(); return; }
   cardEl.hidden = false;
-  cardEl.setAttribute("data-check-ignore", "frame:dup-label 地點卡是疊在畫面上的另一層，名字和下面的清單一樣");
+  cardEl.setAttribute("data-check-ignore", "frame:dup-label,shift:step,shift:stable 地點卡是疊在畫面上的另一層，名字和下面的清單一樣；手機上從底下滑上來");
   cardEl.innerHTML = cardHead(p, r, r.date || daysWith(p.id)[0]?.date || null) + placeCard(p, r);
   cardEl.scrollTop = 0;
   bind(cardEl, r);
@@ -1203,7 +1204,9 @@ function lightBar(day, route, date, arrival, sched = []) {
     const m = /(\d{1,2}:\d{2})\s*[–-]\s*(\d{1,2}:\d{2})/.exec(hoursOn(p, date));
     return m ? { p, a: toMin(m[1]), b: toMin(m[2]) } : null;
   }).filter(Boolean);
-  const market = segs.find((s) => s.p.category === "market");
+  // 一天有好幾個市集時畫主角的那個（平安夜標題說兩點收，條上就要是兩點收的那個）
+  const markets = segs.filter((s) => s.p.category === "market"), stars = dayInfo(date).anchors;
+  const market = stars.map((a) => markets.find((s) => s.p === a)).find(Boolean) || markets[0];
   const early = segs.filter((s) => s.b <= 17 * 60 && s.p.category === "sight").sort((x, y) => x.b - y.b)[0];
   const land = arrival ? arrival.at : null;
   const axis = [8, 12, 16, 20].map((h) => `<span style="left:${pct(h * 60)}%">${h}:00</span>`).join("");
@@ -1579,6 +1582,8 @@ function mapControls(m) {
   });
   // 滾輪和觸控板縮放的 movestart 不一定帶 originalEvent：直接聽
   m.map.getContainer().addEventListener("wheel", () => mapEl.classList.add("is-moved"), { passive: true });
+  // 手機：圖例很長，打開時卡片讓到最低
+  box.querySelector(".tp-legend").addEventListener("toggle", (e) => { if (e.target.open && phone() && activeSheet().at !== "peek") activeSheet().show("peek"); });
   box.querySelector("[data-refit]").addEventListener("click", () => { fitFor = ""; drawMap(current); });
 }
 async function drawMap(r, { refit = true } = {}) {
