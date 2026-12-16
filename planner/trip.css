@@ -102,22 +102,19 @@ h1, h2, h3 { text-wrap: balance; }
 .tp-maptoggle { display: none; }
 
 @media (max-width: 860px) {
-  /* 手機：頂列固定在最上面（城市和日子橫著滑），地圖在下面固定，面板從下面蓋上來；地點卡是蓋住畫面的底部卡片 */
-  :root { --top-h: 54px; --map-h: 40dvh; --fs-display: 40px; --fs-hero: 30px; --fs-h1: 24px; }
-  .tp-app { display: block; height: auto; }
+  /* 手機：像 Google Maps。頂列固定在最上面，地圖鋪滿下面整塊，面板和地點卡是從底下拉上來的 Sheet（這份檔案最後的「Sheet」） */
+  :root { --top-h: 54px; --fs-display: 40px; --fs-hero: 30px; --fs-h1: 24px; }
+  html, body { overflow: hidden; overscroll-behavior: none; }
+  .tp-app { display: block; }
   .tp-top { position: fixed; inset: 0 0 auto 0; z-index: 10; }
-  .tp-map { position: fixed; inset: var(--top-h) 0 auto 0; height: var(--map-h); z-index: 0; }
-  .tp-panel { overflow: visible; position: relative; z-index: 2; margin-top: calc(var(--top-h) + var(--map-h) - 20px); border-left: 0; border-radius: 20px 20px 0 0; box-shadow: var(--shadow-sheet); min-height: 60dvh; }
-  .tp-panel::before { content: ""; display: block; width: 36px; height: 5px; border-radius: 3px; background: var(--surface-2); margin: 8px auto 0; }
+  .tp-map { position: fixed; inset: var(--top-h) 0 0 0; z-index: 0; background: var(--bg); } /* iOS 的 Safari 拿貼著畫面底的固定元素的底色塗它的工具列：要和卡片同色，不能是地圖的米色 */
   .tp-screen { padding: var(--s4) var(--s4) var(--s9); gap: var(--s7); }
   .tp-screen > .tp-hero:first-child, .tp-screen > .tp-guide-hero:first-child { margin-top: calc(-1 * var(--s4)); }
   .tp-row { grid-template-columns: 64px 1fr; gap: var(--s3); }
   .tp-row .tp-photo { width: 64px; height: 64px; }
   .tp-walk, .tp-start { grid-template-columns: 64px 1fr; gap: var(--s3); }
-  .tp-map .maplibregl-ctrl-bottom-right .maplibregl-ctrl-group { display: none; }
-  .tp-maptoggle { display: inline-flex; position: fixed; z-index: 3; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); align-items: center; gap: 6px; height: 36px; padding: 0 14px; border-radius: var(--r-pill); box-shadow: var(--shadow-pin); font-size: var(--fs-small); font-weight: 600; transform: translate(-50%, 12px); opacity: 0; pointer-events: none; transition: opacity 0.2s, transform 0.2s; background: var(--ink); color: #fff; }
+  .tp-maptoggle { display: inline-flex; position: fixed; z-index: 8; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom, 0px) + var(--dock-h, 0px)); align-items: center; gap: 6px; height: 36px; padding: 0 14px; border-radius: var(--r-pill); box-shadow: var(--shadow-pin); font-size: var(--fs-small); font-weight: 600; transform: translate(-50%, 12px); opacity: 0; pointer-events: none; transition: opacity 0.2s, transform 0.2s; background: var(--ink); color: #fff; }
   .tp-maptoggle.is-shown { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
-  body.has-card .tp-maptoggle { display: none; }
 }
 
 /* ---------- 共用 ---------- */
@@ -650,8 +647,7 @@ a.tp-hl-on:hover { color: var(--ink); text-decoration: underline; text-underline
   .tp-nav-home { padding: 0 6px; }
   .tp-nav { justify-content: flex-start; -webkit-mask-image: linear-gradient(90deg, transparent, #000 14px, #000 calc(100% - 14px), transparent); mask-image: linear-gradient(90deg, transparent, #000 14px, #000 calc(100% - 14px), transparent); padding: 0 8px; } /* 滑到一半的城市名淡出，不是硬切 */
   .tp-nav-day { width: 34px; height: 42px; }
-  .tp-card { position: fixed; z-index: 20; top: calc(var(--top-h) + 14dvh); left: 0; right: 0; bottom: 0; width: auto; border-radius: 20px 20px 0 0; box-shadow: 0 -8px 40px rgb(0 0 0 / 0.25); }
-  .tp-card-photo { height: 180px; border-radius: 20px 20px 0 0; }
+  .tp-card-photo { height: 200px; border-radius: 0; }
   .tp-card-body { padding: var(--s4) var(--s4) calc(var(--s8) + env(safe-area-inset-bottom, 0px)); }
   .tp-anchor { height: 190px; }
 }
@@ -911,8 +907,6 @@ span.tp-ob.tp-ob.is-start { margin-left: -0.62em; }
 [data-ride].is-on { color: var(--accent); }
 [data-ride].is-on .tp-icon { color: var(--accent); }
 @media (max-width: 860px) {
-  .tp-map { --map-cover: 20px; }
-  .tp-map .maplibregl-ctrl-bottom-left, .tp-map .maplibregl-ctrl-bottom-right { bottom: 20px; }
 }
 .tp-pin.is-base .tp-pin-label { white-space: pre; max-width: none; text-overflow: clip; }
 .tp-pin.is-side-r .tp-pin-label { top: 50%; left: calc(100% + 4px); transform: translateY(-50%); text-align: left; }
@@ -1048,13 +1042,12 @@ span.tp-ob.tp-ob.is-start { margin-left: -0.62em; }
 .tp-section-head.is-sched .tp-h2-note .tp-linkbtn { line-height: inherit; }
 
 @media (max-width: 860px) {
-  .tp-slide-nav { position: fixed; left: 0; right: 0; bottom: 0; margin: 0; padding: var(--s2) var(--s4) calc(var(--s2) + env(safe-area-inset-bottom, 0px)); }
+  .tp-slide-nav { position: static; margin: 0; padding: var(--s2) var(--s4) calc(var(--s2) + env(safe-area-inset-bottom, 0px)); }
   .tp-slide-title, .tp-deck-name { font-size: 21px; }
   .tp-slide-text { font-size: 16px; line-height: 1.8; }
   .tp-tour, .tp-deck { padding-bottom: 88px; }
   .tp-slide-photo { order: 5; } /* 手機上地圖已經佔了上面，先讀字，照片放在後面 */
   .tp-deck-card .tp-card-photo { max-height: 24dvh; }
-  body.has-card .tp-slide-nav { display: none; }
 }
 
 /* 標記頁的下面一列：上一個、三個標記、下一個（一直看得到，不用捲） */
@@ -1063,7 +1056,7 @@ span.tp-ob.tp-ob.is-start { margin-left: -0.62em; }
 .tp-deck-step:hover { background: var(--surface); }
 .tp-deck-step .tp-icon { width: 20px; height: 20px; }
 .tp-deck-step.is-off { color: var(--ink-3); opacity: 0.4; }
-.tp-deck-nav .tp-marks.is-big .tp-mark { height: 48px; }
+.tp-deck-nav .tp-marks.is-big .tp-mark { height: 48px; padding: 0; gap: 4px; font-size: var(--fs-small); }
 @media (max-width: 520px) { .tp-deck-nav { grid-template-columns: 36px minmax(0, 1fr) 36px; gap: var(--s2); } .tp-deck-step { width: 36px; height: 36px; } .tp-deck-nav .tp-marks.is-big { gap: 6px; } .tp-deck-nav .tp-marks.is-big .tp-mark { flex-direction: column; height: 56px; padding: 0; gap: 3px; font-size: var(--fs-micro); } } /* 四個按鈕放不下「圖示＋字」一排：手機上圖示在字上面 */
 
 /* 寫給 agent 的一句話：標了的地方看得到 */
@@ -1084,8 +1077,7 @@ span.tp-ob.tp-ob.is-start { margin-left: -0.62em; }
 @media (max-width: 860px) {
   .tp-toast { left: var(--s4); right: var(--s4); max-width: none; transform: translateY(140%); }
   .tp-toast.is-shown { transform: translateY(0); }
-  .tp-section { scroll-margin-top: calc(var(--top-h) + var(--s2)); }
-  .tp-legend[open] > :not(summary) { max-height: calc(var(--map-h) - 96px); overflow-y: auto; }
+  .tp-legend[open] > :not(summary) { max-height: calc(100dvh - var(--top-h) - var(--map-cover) - 76px); overflow-y: auto; }
 }
 
 /* 時間條上的一段 Ride（出發到抵達），條下面的說明有同色的記號 */
@@ -1108,3 +1100,70 @@ span.tp-ob.tp-ob.is-start { margin-left: -0.62em; }
 .tp-selpin-pulse { position: absolute; z-index: -1; bottom: -9px; left: 50%; width: 18px; height: 18px; margin-left: -9px; border-radius: 50%; background: var(--accent); opacity: 0; animation: tp-selpin-pulse 1.8s ease-out infinite; }
 @keyframes tp-selpin-pulse { 0% { transform: scale(0.4); opacity: 0.55; } 100% { transform: scale(2.8); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .tp-selpin-pulse { animation: none; opacity: 0.25; } }
+
+/* ---------- Sheet（手機：model.md）：面板和地點卡是蓋在地圖上的兩張，停在收到最低、一半、拉到頂 ---------- */
+.tp-sheet-head, .tp-sheet-next, .tp-dock, .tp-more { display: none; }
+.tp-map .maplibregl-ctrl-group:has(.maplibregl-ctrl-geolocate) { display: none; }
+.tp-legend i.is-plain { --c: var(--cat-sight); }
+@media (max-width: 860px) {
+  :root { --safe-px: env(safe-area-inset-bottom, 0px); }
+  .tp-panel, .tp-card { position: fixed; z-index: 5; inset: var(--top-h) 0 auto 0; width: auto; height: calc(100dvh - var(--top-h)); margin: 0; border: 0; border-radius: 20px 20px 0 0; background: var(--bg); box-shadow: var(--shadow-sheet); overflow-x: clip; overflow-y: auto; overscroll-behavior: contain; scroll-padding-top: 92px; transform: translate3d(0, 100%, 0); will-change: transform; scrollbar-width: none; }
+  .tp-card { z-index: 6; }
+  .tp-panel::-webkit-scrollbar, .tp-card::-webkit-scrollbar { display: none; }
+  /* 沒拉到頂：直的手勢拖整張，橫的留給裡面的照片和篩選 */
+  .tp-panel:not([data-detent="full"]), .tp-card:not([data-detent="full"]) { touch-action: pan-x; }
+  .tp-screen { padding-bottom: calc(var(--s9) + var(--dock-h, 0px) + env(safe-area-inset-bottom, 0px)); }
+
+  .tp-sheet-head { display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; gap: 0 var(--s2); position: sticky; top: 0; z-index: 4; padding: 18px var(--s4) 10px; background: var(--bg); border-radius: 20px 20px 0 0; touch-action: none; }
+  .tp-sheet-head.has-steps { grid-template-columns: 40px minmax(0, 1fr) 40px; padding-inline: 10px; text-align: center; }
+  .tp-sheet-head.is-card { grid-template-columns: minmax(0, 1fr) auto auto; row-gap: 4px; }
+  .tp-sheet-head.is-card .tp-sheet-k { grid-column: 1 / -1; }
+  .tp-sheet-grip { position: absolute; inset: 0 0 auto 0; height: 18px; }
+  .tp-sheet-grip::after { content: ""; position: absolute; left: 50%; top: 7px; width: 36px; height: 5px; margin-left: -18px; border-radius: 3px; background: var(--surface-2); }
+  .tp-sheet-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .tp-sheet-k { font-size: var(--fs-small); font-weight: 600; line-height: 1.45; color: var(--ink-2); }
+  .tp-sheet-k a { font-weight: 700; color: var(--city, var(--ink)); }
+  .tp-sheet-k .tp-star { vertical-align: -1px; }
+  .tp-sheet-h { font-size: 19px; font-weight: 800; letter-spacing: -0.01em; line-height: 1.3; text-wrap: balance; }
+  .tp-sheet-h small { margin-left: 8px; font-size: var(--fs-body); font-weight: 500; letter-spacing: 0; color: var(--ink-3); }
+  .tp-sheet-head .tp-daynav { width: 40px; height: 40px; }
+  .tp-sheet-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 40px; border-radius: var(--r-pill); font-size: var(--fs-small); font-weight: 700; white-space: nowrap; }
+  .tp-sheet-btn .tp-icon { width: 16px; height: 16px; }
+  .tp-sheet-btn.is-go { padding: 0 14px 0 12px; background: var(--ink); color: var(--bg); }
+  .tp-sheet-btn.tp-sheet-close { width: 40px; background: var(--surface); }
+  .tp-sheet-close .tp-icon { width: 18px; height: 18px; }
+
+  /* 第一站、下一站：收到最低時露在標題下面的一列 */
+  .tp-sheet-next { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--s2); margin: 0 var(--s4); height: 44px; padding: 0 14px; border-radius: var(--r-md); background: var(--surface); font-size: var(--fs-small); }
+  .tp-sheet-next span { color: var(--ink-2); }
+  .tp-sheet-next b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tp-sheet-next time { font-weight: 700; font-variant-numeric: tabular-nums; }
+
+  /* 標題已經在標題列：頁面裡同一行不再寫一次 */
+  .tp-dayhead-top, .tp-hero-text, .tp-guide-hero-text h1, .tp-guide-sub, .tp-toc-top h1, .tp-slide-k, .tp-slide-title, .tp-deck-count, .tp-deck-done h1 { display: none; }
+  .tp-card-close, .tp-card-head .tp-cat, .tp-card-name, .tp-card-rating { display: none; }
+  .tp-card-head:not(:has(.tp-card-de)) { display: none; }
+  .tp-screen.tp-tour, .tp-screen.tp-deck { padding-top: 0; gap: var(--s4); }
+  .tp-hero, .tp-guide-hero { height: 150px; border-radius: 0; }
+  .tp-deck-name { font-size: 0; }
+  .tp-deck-name small { margin: 0; }
+
+  .tp-dock:not([hidden]) { display: block; position: fixed; z-index: 7; inset: auto 0 0 0; background: var(--bg); border-top: 1px solid var(--line); }
+  .tp-dock .tp-slide-nav { border: 0; background: none; backdrop-filter: none; }
+  body.has-card .tp-dock { display: none; }
+  .tp-deck-note textarea { font-size: 16px; } /* 小於 16px 時 iOS 一點進去就把整頁放大 */
+
+  .tp-tiles.is-short > .tp-tile:nth-child(n + 7) { display: none; }
+  .tp-more { display: flex; align-items: center; justify-content: center; gap: 4px; height: 44px; border: 1px solid var(--line); border-radius: var(--r-pill); font-size: var(--fs-small); font-weight: 700; }
+  .tp-more .tp-icon { width: 16px; height: 16px; transform: rotate(90deg); }
+
+  /* 地圖：沒放大時飯店和車站只留圖示，名字放大才寫 */
+  .tp-legend > summary { height: 40px; }
+  .tp-mapctl { flex-direction: row; gap: var(--s2); right: 10px; }
+  .tp-mapbtn { order: 2; height: 40px; }
+  .tp-map.is-calm .tp-pin.is-base .tp-pin-label, .tp-map.is-calm .tp-pin.is-quiet-station .tp-pin-label { display: none; }
+  .tp-legend i.is-plain { background: var(--ink); }
+  .tp-map .maplibregl-ctrl-group:has(.maplibregl-ctrl-zoom-in) { display: none; }
+  .tp-map .maplibregl-ctrl-group:has(.maplibregl-ctrl-geolocate) { display: block; margin: 0 12px 12px 0; border-radius: 50%; overflow: hidden; }
+  .tp-map .maplibregl-ctrl-geolocate { width: 48px; height: 48px; }
+}

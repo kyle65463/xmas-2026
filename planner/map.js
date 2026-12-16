@@ -70,7 +70,7 @@ function restyle(style) {
 let stylePromise;
 const loadStyle = () => (stylePromise ||= fetch(STYLE_URL).then((r) => r.json()).then(restyle));
 
-export async function createMap(el, { interactive = true } = {}) {
+export async function createMap(el, { interactive = true, locate = false } = {}) {
   const style = await loadStyle();
   const map = new maplibregl.Map({
     container: el,
@@ -83,12 +83,16 @@ export async function createMap(el, { interactive = true } = {}) {
     pitchWithRotate: false,
     touchPitch: false,
     fadeDuration: 0,
+    locale: { "GeolocateControl.FindMyLocation": "我在哪裡", "GeolocateControl.LocationNotAvailable": "拿不到現在的位置" },
     localIdeographFontFamily: '"PingFang TC", "Noto Sans TC", sans-serif', // 中文地名用系統字畫，不跟圖磚伺服器要字
   });
   map.addControl(new maplibregl.AttributionControl({ compact: true }), "bottom-left"); // 右上角留給城市名牌
   // 寬的地圖上 MapLibre 會先把出處整條展開，收成右上角一個 i，按了才展開
   el.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show"); // 加上去當下就收起來，不然載完才收會讓版面跳
   if (interactive) map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom-right");
+  // 我在哪裡（藍點）：只有手機的版面看得到（trip.css）；瀏覽器只讓 https 的網頁用定位
+  const geo = interactive && locate && isSecureContext ? new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: true, fitBoundsOptions: { maxZoom: 16 } }) : null;
+  if (geo) map.addControl(geo, "bottom-right");
   // 圖磚還在載的時候標 aria-busy="true"，畫完（idle）拿掉：artifact shot、check、polish 會等它
   el.setAttribute("aria-busy", "true");
   map.on("dataloading", () => el.setAttribute("aria-busy", "true"));
@@ -198,7 +202,10 @@ export async function createMap(el, { interactive = true } = {}) {
   map.addSource("tp-sel-block", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
   map.addLayer({ id: "tp-sel-block", type: "symbol", source: "tp-sel-block", layout: { "icon-image": "tp-sel-block", "icon-anchor": "bottom", "icon-allow-overlap": true, "icon-ignore-placement": false } });
   map.addLayer({ id: "tp-dom-block", type: "symbol", source: "tp-dom-blocks", layout: { "icon-image": "tp-block", "icon-size": 0.4, "icon-allow-overlap": true, "icon-ignore-placement": false } });
-  return new TripMap(map);
+  const out = new TripMap(map);
+  out.geo = geo;
+  geo?.on("error", () => out.onLocateError?.());
+  return out;
 }
 
 const PIN_LABELS = ["tp-pin-label"];
@@ -238,6 +245,9 @@ class TripMap {
     map.on("idle", () => this.declutter()); // 字型、圖磚、動畫都停下來之後再對一次
     document.fonts?.addEventListener?.("loadingdone", () => this.declutter()); // 字型晚到，名牌變寬
     map.on("zoomend", () => this.layoutPins());
+    this.calm = false; // 手機：少寫字（setCalm）
+    this.closeZoom = 0; // calm 時，從這裡開始算「放大了」：其他編號的名字、不在這一頁的地點、飯店的名字才出現
+    map.on("zoom", () => this.markClose());
     map.on("moveend", () => this.layoutPins());
     this.markers = new Map(); // 這一頁的編號
     this.base = new Map(); // 整趟固定的：城市、小鎮、飯店
@@ -259,10 +269,32 @@ class TripMap {
         .sort((a, b) => a.d - b.d)[0];
       const label = near ? null : map.queryRenderedFeatures(e.point, { layers: [...PIN_LABELS, "tp-place-label"] })[0];
       const id = near?.id || label?.properties.id;
-      if (id) this.onSelect?.(id);
+      if (id) this.onSelect?.(id); else this.onEmpty?.();
     });
     map.getContainer().classList.toggle("is-far", map.getZoom() < FAR_ZOOM);
   }
+  // 手機的地圖平常少寫字、少用顏色：編號只分主角和其他，底圖的小地名和路名晚一點才出現，搭車的虛線淡一點
+  setCalm(v) {
+    if (v === this.calm) return;
+    this.calm = v;
+    const m = this.map, zooms = { label_village: [12, 14.5], "highway-name-major": [15, 16.5], label_town: [9, 10] };
+    for (const [id, [normal, calm]] of Object.entries(zooms)) if (m.getLayer(id)) m.setLayerZoomRange(id, v ? calm : normal, m.getLayer(id).maxzoom || 24);
+    this.looks ||= Object.fromEntries(["circle-color", "circle-stroke-color", "circle-stroke-width"].map((k) => [k, m.getPaintProperty("tp-pin-circle", k)]));
+    const plain = { "circle-color": ["case", ["==", ["to-string", ["get", "n"]], ""], this.looks["circle-color"], ["get", "anchor"], css("--accent", "#b3261e"), css("--ink", "#1c1b1a")], "circle-stroke-color": "#ffffff", "circle-stroke-width": 2 };
+    for (const [k, x] of Object.entries(v ? plain : this.looks)) m.setPaintProperty("tp-pin-circle", k, x);
+    m.setPaintProperty("tp-route-transit", "line-opacity", v ? 0.45 : 1);
+    this.setCloseZoom(this.closeZoom);
+  }
+  setCloseZoom(z) {
+    this.closeZoom = z;
+    const m = this.map;
+    m.setLayerZoomRange("tp-place-dot", this.calm ? z : PLACE_ZOOM, 24);
+    m.setLayerZoomRange("tp-place-label", this.calm ? Math.max(z + 1, 16) : LABEL_ZOOM, 24); // 打開地點卡會放大到 15.5：那時旁邊的還是只有圓點
+    this.markClose();
+    this.layoutPins();
+  }
+  isClose() { return !this.calm || this.map.getZoom() >= this.closeZoom; }
+  markClose() { this.map.getContainer().classList.toggle("is-calm", !this.isClose()); }
   // places: [{ id, lon, lat, name, cat, interest, rank, pinned }]
   setPlaces(places) {
     this.map.getSource("tp-places").setData({ type: "FeatureCollection", features: places.map((p) => ({ type: "Feature", id: p.id, properties: { id: p.id, name: labelLines(p.name), cat: p.cat, interest: p.interest || "", rank: p.rank ?? 99, pinned: !!p.pinned }, geometry: { type: "Point", coordinates: [p.lon, p.lat] } })) });
@@ -307,7 +339,7 @@ class TripMap {
     this.syncBlocks();
     this.declutter();
   }
-  // pins: [{ id, lon, lat, n, cat, label, anchor, interest }]
+  // pins: [{ id, lon, lat, n, cat, label, anchor, interest, named }]；named：手機上沒放大時也寫名字
   setPins(pins) {
     this.pins = new Set(pins.map((p) => p.id));
     this.pinNum = new Map(pins.filter((p) => p.n).map((p) => [p.id, p.n])); // 選中的是編號的一站：大 pin 的頭寫上號碼
@@ -347,7 +379,7 @@ class TripMap {
     // 名字的位置：照編號的順序，每個名字試八個方向，選第一個整個在看得到的範圍裡、
     // 不壓到任何編號圓、飯店車站和前面已經放好的名字的；都不行就不寫（滑過、選中時地點卡會說）
     const box = m.getContainer().getBoundingClientRect();
-    const cover = parseFloat(getComputedStyle(m.getContainer()).getPropertyValue("--map-cover")) || 0;
+    const cover = parseFloat(getComputedStyle(m.getContainer()).getPropertyValue("--map-cover")) || 0, close = this.isClose();
     const W = box.width, H = box.height - cover;
     const textW = (s) => [...(s || "")].reduce((w, c) => w + (/[\u0000-\u024f]/.test(c) ? 7.2 : 12.5), 0);
     const hit = (a, b) => a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t;
@@ -362,6 +394,8 @@ class TripMap {
         if (b.width) domRects.push({ l: b.left - box.left, r: b.right - box.left, t: b.top - box.top, b: b.bottom - box.top });
       }
     }
+    // 選中的大 pin 和它的名牌
+    if (this.selPin) for (const part of this.selPin.getElement().querySelectorAll(".tp-selpin-name, .tp-selpin-mark")) { const b = part.getBoundingClientRect(); domRects.push({ l: b.left - box.left, r: b.right - box.left, t: b.top - box.top, b: b.bottom - box.top }); }
     const solid = [...pts.map((q) => ({ x: q.x, y: q.y, r: r(q.p) })), ...fixed].map((c) => ({ l: c.x - c.r, r: c.x + c.r, t: c.y - c.r, b: c.y + c.r })).concat(domRects);
     // 給 declutter：編號圓在畫面上的位置（飯店的名字要讓開它們）
     this.pinRects = pts.map((q) => ({ left: box.left + q.x - r(q.p), right: box.left + q.x + r(q.p), top: box.top + q.y - r(q.p), bottom: box.top + q.y + r(q.p) }));
@@ -369,7 +403,7 @@ class TripMap {
     const blocks = [];
     for (const rc of domRects) for (let y = rc.t + 6; y <= rc.b - 2; y += 12) for (let x = rc.l + 6; x <= rc.r - 2; x += 12) { const ll = m.unproject([x, y]); blocks.push({ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: [ll.lng, ll.lat] } }); }
     const edge = (x, y) => { const ll = m.unproject([x, y]); blocks.push({ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: [ll.lng, ll.lat] } }); };
-    for (let x = 2; x <= W; x += 12) for (let y = H + 2; y <= H + cover + 6; y += 12) edge(x, y);
+    for (let x = 2; x <= W; x += 12) for (let y = H + 2; y <= H + Math.min(cover, 20) + 6; y += 12) edge(x, y);
     for (let y = 2; y <= H; y += 12) { edge(2, y); edge(W - 2, y); }
     m.getSource("tp-dom-blocks")?.setData({ type: "FeatureCollection", features: blocks });
     const taken = [];
@@ -377,6 +411,7 @@ class TripMap {
     for (const q of [...pts].sort((a, b) => (b.p.anchor ? 1 : 0) - (a.p.anchor ? 1 : 0) || a.p.n - b.p.n)) {
       const lines = labelLines(q.p.label).split("\n"), w = Math.max(...lines.map(textW)), h = lines.length * 15.5, d = r(q.p) + 3;
       q.anchor = null;
+      if (!close && !q.p.named) continue;
       for (const [anchor, sx, sy] of SIDES) {
         const cx = q.x + sx * d + Math.sign(sx) * (w / 2), cy = q.y + sy * d + Math.sign(sy) * (h / 2);
         const rect = { l: cx - w / 2 - 2, r: cx + w / 2 + 2, t: cy - h / 2 - 1, b: cy + h / 2 + 1 };
@@ -463,7 +498,7 @@ class TripMap {
     const overlap = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
     const els = [...this.markers.values(), ...this.base.values()].map((m) => m.getElement()).filter((el) => getComputedStyle(el).display !== "none" && !el.classList.contains("is-hidden"));
     const full = this.map.getContainer().getBoundingClientRect();
-    // 手機上面板的圓角蓋住地圖最下面一條（--map-cover）：那一條不算看得到
+    // 手機上卡片蓋住地圖下面一塊（--map-cover）：那一塊不算看得到
     const cover = parseFloat(getComputedStyle(this.map.getContainer()).getPropertyValue("--map-cover")) || 0;
     const box = { left: full.left, right: full.right, top: full.top, bottom: full.bottom - cover };
     const bodies = [...els.map((el) => el.firstElementChild?.getBoundingClientRect()).filter(Boolean), ...(this.pinRects || [])];
@@ -551,7 +586,7 @@ class TripMap {
     const pad = typeof padding === "number" ? { top: padding, bottom: padding, left: padding, right: padding } : padding;
     this.map.stop();
     this.map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 }); // 清掉留下來的 padding（見 reveal）
-    if (points.length === 1) { this.map.jumpTo({ center: points[0], zoom: maxZoom, offset: [(pad.left - pad.right) / 2, (pad.top - pad.bottom) / 2] }); requestAnimationFrame(() => this.declutter()); return; }
+    if (points.length === 1) { this.map.easeTo({ center: points[0], zoom: maxZoom, duration: animate ? 500 : 0, offset: [(pad.left - pad.right) / 2, (pad.top - pad.bottom) / 2] }); requestAnimationFrame(() => this.declutter()); return; }
     const b = new maplibregl.LngLatBounds(points[0], points[0]);
     for (const p of points) b.extend(p);
     this.map.fitBounds(b, { padding: pad, maxZoom, animate, duration: animate ? 500 : 0 });

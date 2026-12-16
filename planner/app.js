@@ -3,9 +3,10 @@
 // 畫面（網址的 hash）：#/ 整趟、#/city/<城市> 這裡有什麼、#/day/<日期> 一天。任何畫面後面加 /p/<地點>，就在面板旁邊開那個地點的卡，
 // 主畫面不換（像 Google Maps）。頂列一直看得到：城市和每一天。
 // 旅途中（今天在這趟的日期裡）打開沒有指定畫面時，直接到今天。
-import { createMap, arc } from "./map.js?v=0c1713e8";
-import { icon } from "./icons.js?v=0c1713e8";
-import { buildSchedule, showAt, hm, tzOf, offsetOf } from "./schedule.js?v=0c1713e8";
+import { createMap, arc } from "./map.js?v=954a5b4a";
+import { icon } from "./icons.js?v=954a5b4a";
+import { createSheet } from "./sheet.js?v=954a5b4a";
+import { buildSchedule, showAt, hm, tzOf, offsetOf } from "./schedule.js?v=954a5b4a";
 
 const base = document.body.dataset.trip || "assets/";
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -25,7 +26,10 @@ const top = document.querySelector(".tp-top") || app.insertBefore(Object.assign(
 const cardEl = document.querySelector(".tp-card") || app.appendChild(Object.assign(document.createElement("aside"), { className: "tp-card", hidden: true }));
 mapEl.setAttribute("data-check-ignore", "frame:dup-label,frame:overlap,shift:stable 地圖上的名字就是清單裡的地點；舊城裡靠很近的地點本來就會疊，放大就分開；每一頁框的範圍不同，地圖上的東西跟著移");
 top.setAttribute("data-check-ignore", "block-gap 頂列和地圖是 app 的框，本來就貼著（像 Google Maps）");
-const phone = () => matchMedia("(max-width: 860px)").matches;
+const dock = app.appendChild(Object.assign(document.createElement("div"), { className: "tp-dock", hidden: true })); // 手機：導覽、標記頁下面固定的一列
+panel.setAttribute("data-check-ignore", "shift:step,shift:stable 手機上面板是可以拉的卡片：升降、地點卡打開時讓開，都是刻意的動畫");
+const narrow = matchMedia("(max-width: 860px)");
+const phone = () => narrow.matches;
 // 「今天」照看的那台裝置的時區：出發前是倫敦，到了德國、奧地利手機自己換成當地時間
 const today = new Date().toLocaleDateString("sv-SE");
 
@@ -83,7 +87,7 @@ function setRoute(date, ids) {
   track("route-edit", { date, key, n: ids.length, reset: same });
   render();
   const y1 = anchor();
-  if (y0 != null && y1 != null && Math.abs(y1 - y0) > 1) { if (phone()) window.scrollBy(0, y1 - y0); else panel.scrollTop += y1 - y0; }
+  if (y0 != null && y1 != null && Math.abs(y1 - y0) > 1) panel.scrollTop += y1 - y0;
   save();
 }
 
@@ -250,6 +254,7 @@ const baseHash = (r) => (r.kind === "day" ? `#/day/${r.date}` : r.kind === "city
 const cardHash = (r, id) => `${baseHash(r).replace(/\/$/, "")}/p/${id}`;
 
 let current = null, lastBase = "", fitFor = "", hadCard = null;
+let moreOn = null; // 手機上「附近也可以去」按了看全部的那一天（平常只列最近的 6 個）
 let reorderOn = null; // 在「調整順序」的那一天（不存；換頁就回到一般的行程表）
 // cardOnly：網址只換了地點卡（同一頁開、關、換卡）：面板不重畫，只換卡和地圖上選中的那個，開卡才快
 function render({ cardOnly = false } = {}) {
@@ -267,11 +272,22 @@ function render({ cardOnly = false } = {}) {
     return;
   }
   if (!same) reorderOn = null;
-  const keep = same ? (phone() ? scrollY : panel.scrollTop) : 0;
+  const keep = same ? panel.scrollTop : 0;
   document.body.dataset.screen = r.kind;
-  panel.innerHTML = r.kind === "day" ? dayScreen(r) : r.kind === "city" ? cityScreen(r) : r.kind === "tour" ? tourScreen(r) : r.kind === "mark" ? markScreen(r) : tripScreen();
+  panel.innerHTML = sheetHead(r) + (r.kind === "day" ? dayScreen(r) : r.kind === "city" ? cityScreen(r) : r.kind === "tour" ? tourScreen(r) : r.kind === "mark" ? markScreen(r) : tripScreen());
   bind(panel, r);
-  if (phone()) window.scrollTo({ top: keep }); else panel.scrollTop = keep;
+  // 手機：導覽的上一張、下一張和標記的按鈕固定在畫面最下面，不跟著卡片上下
+  const nav = phone() ? panel.querySelector(".tp-slide-nav") : null;
+  dock.replaceChildren(...(nav ? [nav] : []));
+  dock.hidden = !nav;
+  document.documentElement.style.setProperty("--dock-h", `${dock.offsetHeight}px`);
+  panel.scrollTop = keep;
+  if (!same) {
+    panelSheet.reset();
+    // 換頁：收到最低的留在最低（邊看地圖邊換天），拉到頂的降到一半，看得到地圖換了地方；導覽和標記一張一張翻的時候不動
+    if (panelSheet.at === "full" && !(r.kind === current?.kind && ["tour", "mark"].includes(r.kind))) panelSheet.show("half");
+    else panelSheet.refresh();
+  }
   renderTop(r);
   renderCard(r);
   hangBrackets(panel);
@@ -305,16 +321,130 @@ function renderTop(r) {
 
 // ---------- 地點卡：開在面板旁邊，主畫面不換 ----------
 function renderCard(r) {
-  const p = r.card;
+  const p = r.card, first = cardEl.hidden || cardSheet.at === "hidden";
   document.body.classList.toggle("has-card", !!p);
-  if (!p) { cardEl.hidden = true; cardEl.innerHTML = ""; return; }
+  if (!p) { closeCard(); return; }
   cardEl.hidden = false;
-  cardEl.setAttribute("data-check-ignore", "frame:dup-label 地點卡是疊在畫面上的另一層，名字和下面的清單一樣");
-  cardEl.innerHTML = placeCard(p, r);
+  cardEl.setAttribute("data-check-ignore", "frame:dup-label,shift:step,shift:stable 地點卡是疊在畫面上的另一層，名字和下面的清單一樣；手機上從底下滑上來");
+  cardEl.innerHTML = cardHead(p, r, r.date || daysWith(p.id)[0]?.date || null) + placeCard(p, r);
   cardEl.scrollTop = 0;
   bind(cardEl, r);
   hangBrackets(cardEl);
-  cardEl.querySelector(".tp-card-close")?.addEventListener("click", () => { location.hash = baseHash(r); });
+  for (const b of cardEl.querySelectorAll(".tp-card-close, .tp-sheet-close")) b.addEventListener("click", () => { location.hash = baseHash(r); });
+  // 手機：從地圖點開的先露一小段（看得到地圖），從清單點開的到一半；已經開著就留在原本的高度
+  if (phone()) {
+    cardSheet.reset();
+    if (first) { cardSheet.show("hidden", { animate: false }); cardEl.getBoundingClientRect(); cardSheet.show(fromMap ? "peek" : "half"); }
+    else cardSheet.refresh();
+    if (panelSheet.at !== "hidden") { panelWas = panelSheet.at; panelSheet.show("hidden"); }
+  }
+  fromMap = false;
+}
+function closeCard() {
+  if (!phone() || cardEl.hidden) { cardEl.hidden = true; cardEl.innerHTML = ""; }
+  else cardSheet.show("hidden"); // 滑下去之後才清掉（onSettle）
+  if (panelSheet.at === "hidden") panelSheet.show(panelWas);
+}
+
+// ---------- 手機的 Sheet（model.md）：面板和地點卡各一張，蓋在鋪滿的地圖上 ----------
+let fromMap = false, panelWas = "half";
+const safe = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--safe-px")) || 0;
+const part = (el, sel) => el.querySelector(sel)?.offsetHeight || 0;
+const halfway = (k) => Math.round(innerHeight * k);
+const activeSheet = () => (cardEl.hidden || cardSheet.at === "hidden" ? panelSheet : cardSheet);
+// 地圖被蓋住多少（px）：拉到頂時看不到地圖，照一半算
+const cover = () => { if (!phone()) return 0; const s = activeSheet(); return s.height(s.at === "full" || s.at === "hidden" ? "half" : s.at); };
+const follow = (h, animate) => {
+  const half = activeSheet().height("half");
+  for (const c of mapEl.querySelectorAll(".maplibregl-ctrl-bottom-left, .maplibregl-ctrl-bottom-right")) { c.style.transition = animate ? "transform 0.32s cubic-bezier(0.32, 0.72, 0, 1)" : "none"; c.style.transform = phone() ? `translateY(${-Math.min(h, half)}px)` : ""; }
+};
+const settle = (s) => (d, was, by) => {
+  toggleBtn?.classList.toggle("is-shown", phone() && activeSheet().at === "full");
+  if (s === cardSheet && d === "hidden") { if (!current?.card) { cardEl.hidden = true; cardEl.innerHTML = ""; } return; }
+  if (s !== activeSheet() || !map) return;
+  mapCover();
+  // 地點卡拉高之後蓋到了那個地點：把它移回看得到的地方
+  if (s === cardSheet && d === "half" && current?.card) map.reveal([current.card.lon, current.card.lat], { padding: phonePad() });
+  // 面板自己升降、地圖沒被拖過：照露出來的大小重新框這一頁的範圍
+  if (s === panelSheet && by === "user" && lastFit && d !== "full" && was !== "full" && !mapEl.classList.contains("is-moved")) map.fit(lastFit.pts, { ...lastFit, padding: phonePad(), animate: true });
+};
+const mapCover = () => {
+  mapEl.style.setProperty("--map-cover", phone() ? `${cover()}px` : "");
+  if (!map) return;
+  follow(activeSheet().height(), false);
+  if (map.geo) map.geo.options.fitBoundsOptions.padding = { top: 40, bottom: cover() + 40, left: 40, right: 40 };
+  map.layoutPins();
+  map.declutter();
+};
+const phonePad = (side = 36) => ({ top: 64, bottom: cover() + 28, left: side, right: side });
+let lastFit = null; // 這一頁框的範圍，給 Sheet 升降之後重框
+const panelSheet = createSheet(panel, {
+  heights: () => ({ peek: part(panel, ".tp-sheet-head") + part(panel, ".tp-sheet-next") + dock.offsetHeight + (dock.offsetHeight ? 0 : safe() + 8), half: halfway(0.5) + dock.offsetHeight / 2 }),
+  onMove: (h, animate) => { if (cardEl.hidden || cardSheet.at === "hidden") follow(h, animate); },
+  onSettle: (...x) => settle(panelSheet)(...x),
+});
+const cardSheet = createSheet(cardEl, {
+  heights: () => ({ peek: part(cardEl, ".tp-sheet-head") + 112 + safe(), half: halfway(0.56) }),
+  onMove: (h, animate) => follow(Math.max(h, cardSheet?.at === "hidden" ? panelSheet.height(panelWas) : 0), animate),
+  onSettle: (...x) => settle(cardSheet)(...x),
+  canClose: true,
+  onClose: () => { if (current) location.hash = baseHash(current); },
+});
+// 地圖要給人看的時候：拉到頂的降到一半，其他不動。keep：剛按的那一列，降下來之後還看得到
+function showMap(keep) {
+  if (!phone()) return;
+  const s = activeSheet();
+  if (s.at === "full") s.show("half");
+  if (keep && s === panelSheet && s.at === "half") { const y = keep.getBoundingClientRect().top - panel.getBoundingClientRect().top - part(panel, ".tp-sheet-head") - 16; if (y > panelSheet.height("half") - 200 || y < 0) panel.scrollBy({ top: y, behavior: "smooth" }); }
+}
+// 手機上每一頁最上面固定的標題列：把手、這一頁是什麼，一天頁左右換天；收到最低時露出來的就是它
+function sheetHead(r) {
+  const bar = (k, title, { prev, next, more = "" } = {}) => `<div class="tp-sheet-head${prev || next ? " has-steps" : ""}" data-check-ignore="frame:dup-label,shift:stable 手機的標題列：每一頁的名字長短不同">
+    <button type="button" class="tp-sheet-grip" aria-label="展開或收起"></button>
+    ${prev || next ? (prev || `<span></span>`) : ""}<div class="tp-sheet-title"><p class="tp-sheet-k">${k}</p><p class="tp-sheet-h" role="heading" aria-level="1">${title}</p></div>${prev || next ? (next || `<span></span>`) : ""}
+  </div>${more}`;
+  if (r.kind === "day") {
+    const { day, e, opt, where, dayTrip } = dayInfo(r.date), i = T.days.findIndex((d) => d.date === r.date);
+    const step = (d, ic, label) => `<a class="tp-daynav" href="${d ? `#/day/${d.date}` : "#/"}" aria-label="${d ? `${label} ${md(d.date)}` : "整趟"}">${icon(ic)}</a>`;
+    const dec = decisionOf(r.date);
+    const title = dec && chosenOf(dec) ? `${E.decisions?.[dec.id]?.options?.[opt.id]?.name || opt.shortTitle}${dayTrip ? "一日遊" : ""}` : e.title || day.headline;
+    // 下一站：今天照現在的時間，其他天是第一站
+    const stops = scheduleOf(r.date).filter((x) => x.kind === "place"), now = new Date().getHours() * 60 + new Date().getMinutes();
+    const isToday = r.date === today, x = isToday ? stops.find((y) => y.until > now) : stops[0];
+    const more = x ? `<a class="tp-sheet-next" href="${cardHash(r, x.p.id)}" data-place="${x.p.id}" data-check-ignore="frame:dup-label 這天的第一站或下一站，下面的行程表裡也有它"><span>${!isToday ? "第一站" : x.at <= now ? "現在" : "下一站"}</span><b>${esc(zhName(x.p))}</b><time>${fixedAt(x) ? hm(x.at) : `約 ${half(x.at)}`}</time></a>` : "";
+    return bar(`${md(r.date)} ${isToday ? "今天" : `週${esc(day.weekday)}`}・<a href="#/city/${where}">${esc(cityName(where).zh)}</a>${dayTrip && !/一日遊/.test(title) ? "・一日遊" : ""}`, esc(title), { prev: step(T.days[i - 1], "chevron-left", "前一天"), next: step(T.days[i + 1], "chevron-right", "後一天"), more });
+  }
+  if (r.kind === "trip") return bar(`${esc(E.travellers)}・${esc(E.dates)}`, esc(E.title));
+  const name = cityName(r.city);
+  if (r.kind === "city") {
+    const stops = cityStops(r.city), dates = daysIn(r.city);
+    return bar(stops.length ? stops.map((s) => `${esc(s.dates)}・${s.nights} 晚`).join("，") : dates.length ? `一日遊・${dates.map(md).join("、")}` : "還沒排進哪一天", `${esc(name.zh)}<small>${esc(name.de)}</small>`);
+  }
+  if (r.kind === "tour") {
+    const chs = guideOf(r.city).tour.chapters, ch = chs.find((c) => c.id === r.ch);
+    if (!ch) return bar(`${chs.length} 章・約 ${tourMin(chs)} 分鐘`, `${esc(name.zh)}導覽`);
+    const g = GROUPS[ch.group]?.[0];
+    return bar(`${g && g !== ch.title ? `${g}・` : ""}${esc(ch.title)}・${r.n} / ${ch.slides.length}`, esc(ch.slides[r.n - 1].title));
+  }
+  const deck = deckOf(r.city), n = markCounts(r.city), p = P[r.place], k = deck.indexOf(p);
+  if (!p) return bar(esc(name.zh), n.left ? `標了 ${deck.length - n.left} 個，還有 ${n.left} 個沒標` : `${deck.length} 個地點都標好了`);
+  return bar(`${esc(name.zh)}・第 ${k + 1} 個，共 ${deck.length} 個・${n.left ? `還沒標 ${n.left}` : "都標了"}`, esc(zhName(p)));
+}
+// 地點卡的標題列：名字、評分、類別、這天開到幾點，和導航、關掉
+function cardHead(p, r, date) {
+  const g = p.googleMaps || {}, hs = date ? hoursList(p, date) : null, end = hs?.length ? hs.at(-1)[1] % 1440 : null;
+  const day = r.kind === "day" ? "" : `${md(date || today)} `; // 一天頁打開的就是那一天，不再寫日期
+  const facts = [
+    g.rating ? `<span class="tp-star">${icon("star")}${Number(g.rating).toFixed(1)}</span>${g.reviewCount ? ` (${esc(g.reviewCount)})` : ""}` : "",
+    esc(E.categories[p.category] || ""),
+    hs && !hs.length ? `${day}沒開` : end != null ? `${day}開到 ${hm(end)}` : "",
+  ].filter(Boolean).map((x) => `<span class="tp-nb">${x}</span>`).join("・");
+  const near = cityStops(p.city).some((s) => { const h = hotelOf(s.hotelId); return h && meters(h, p) < 2500; });
+  return `<div class="tp-sheet-head is-card" data-check-ignore="frame:dup-label 地點卡的標題列"><button type="button" class="tp-sheet-grip" aria-label="展開或收起"></button>
+    <p class="tp-sheet-h" role="heading" aria-level="1">${esc(zhName(p))}</p>
+    <a class="tp-sheet-btn is-go" href="https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lon}&travelmode=${near ? "walking" : "transit"}" target="_blank" rel="noopener" aria-label="用 Google Maps 導航過去">${icon("navigation")}導航</a>
+    <button type="button" class="tp-sheet-btn tp-sheet-close" aria-label="關掉">${icon("x")}</button>
+    <p class="tp-sheet-k">${facts}</p></div>`;
 }
 
 // Interest 的四種（model.md）：一定要去（排成那天的重點）、還不錯（順路、合適就排）、沒意見（沒有更好的才排）、沒興趣（不排）；icons：放不下字的小卡片只畫圖示（字在 aria-label 和 title）；big：標記頁，帶鍵盤的數字
@@ -790,7 +920,7 @@ function cityScreen({ city }) {
   return `<div class="tp-screen" style="--city:${base?.color || "#444"}">
     <header class="tp-guide-hero">
       <span class="tp-photo">${photo(g.hero, "sight", { eager: true, alt: name.zh })}</span>
-      <div class="tp-guide-hero-text"><h1>${esc(name.zh)}<small>${esc(name.de)}</small></h1><p>${esc(sub)}${hotels.length ? `<span class="tp-guide-hotel">${icon("bed-double")}${hotels.map(esc).join("、")}</span>` : ""}</p></div>
+      <div class="tp-guide-hero-text"><h1>${esc(name.zh)}<small>${esc(name.de)}</small></h1><p><span class="tp-guide-sub">${esc(sub)}</span>${hotels.length ? `<span class="tp-guide-hotel">${icon("bed-double")}${hotels.map(esc).join("、")}</span>` : ""}</p></div>
     </header>
     <section class="tp-section">
       <p class="tp-guide-intro">${esc(g.intro)}</p>
@@ -927,7 +1057,8 @@ function dayScreen(r) {
     ${tiles && !reordering ? `<section class="tp-section">
       <div class="tp-section-head"><h2 class="tp-h2">附近也可以去</h2><span class="tp-h2-note">累了、下雨、想換的時候；按 ${icon("plus")} 加進這天</span></div>
       <div class="tp-filters" data-check-ignore="frame:dup-label 篩選的類別和卡片上的類別是同一套標籤">${filters}</div>
-      <div class="tp-tiles" data-check-ignore="frame:dup-label 卡片上的類別標籤每張都有">${tiles}</div>
+      <div class="tp-tiles${moreOn === date ? "" : " is-short"}" data-check-ignore="frame:dup-label 卡片上的類別標籤每張都有">${tiles}</div>
+      ${pocket.length > 6 && moreOn !== date ? `<button type="button" class="tp-more" data-more>看全部 ${pocket.length} 個${icon("chevron-right")}</button>` : ""}
     </section>` : ""}
   </div>`;
 }
@@ -1073,7 +1204,9 @@ function lightBar(day, route, date, arrival, sched = []) {
     const m = /(\d{1,2}:\d{2})\s*[–-]\s*(\d{1,2}:\d{2})/.exec(hoursOn(p, date));
     return m ? { p, a: toMin(m[1]), b: toMin(m[2]) } : null;
   }).filter(Boolean);
-  const market = segs.find((s) => s.p.category === "market");
+  // 一天有好幾個市集時畫主角的那個（平安夜標題說兩點收，條上就要是兩點收的那個）
+  const markets = segs.filter((s) => s.p.category === "market"), stars = dayInfo(date).anchors;
+  const market = stars.map((a) => markets.find((s) => s.p === a)).find(Boolean) || markets[0];
   const early = segs.filter((s) => s.b <= 17 * 60 && s.p.category === "sight").sort((x, y) => x.b - y.b)[0];
   const land = arrival ? arrival.at : null;
   const axis = [8, 12, 16, 20].map((h) => `<span style="left:${pct(h * 60)}%">${h}:00</span>`).join("");
@@ -1151,9 +1284,12 @@ new ResizeObserver(([e]) => { const w = Math.round(e.contentRect.width); if (w !
 
 // ---------- 互動 ----------
 function bind(root, r) {
+  const openMore = () => { if (r.kind !== "day") return; moreOn = r.date; root.querySelector(".tp-tiles.is-short")?.classList.remove("is-short"); root.querySelector("[data-more]")?.remove(); };
+  root.querySelector("[data-more]")?.addEventListener("click", openMore);
   for (const b of root.querySelectorAll("[data-filter]")) {
     b.addEventListener("click", () => {
       const f = b.dataset.filter;
+      openMore();
       const grid = b.closest(".tp-section")?.querySelector(".tp-tiles");
       if (grid) grid.style.minHeight = `${Math.max(grid.offsetHeight, parseFloat(grid.style.minHeight) || 0)}px`;
       for (const x of root.querySelectorAll("[data-filter]")) x.setAttribute("aria-pressed", String(x === b));
@@ -1248,9 +1384,9 @@ function bind(root, r) {
     const ps = b.dataset.fitPlaces.split(",").map((id) => P[id]).filter(Boolean);
     const h = spot(dayInfo(r.date).stop.hotelId);
     if (!ps.length || !map) return;
-    map.fit([...ps, ...(h && meters(h, ps[0]) < 5000 ? [h] : [])].map((p) => [p.lon, p.lat]), { padding: phone() ? { top: 64, bottom: 68, left: 80, right: 80 } : { top: 72, bottom: 72, left: 150, right: 150 }, maxZoom: 15.5, animate: true });
+    showMap(b);
+    map.fit([...ps, ...(h && meters(h, ps[0]) < 5000 ? [h] : [])].map((p) => [p.lon, p.lat]), { padding: phone() ? phonePad() : { top: 72, bottom: 72, left: 150, right: 150 }, maxZoom: 15.5, animate: true });
     mapEl.classList.add("is-moved");
-    if (phone()) window.scrollTo({ top: 0, behavior: "smooth" });
   });
   // 導覽：字裡的 Mark，點了地圖標出它
   for (const a of root.querySelectorAll("[data-mk]")) {
@@ -1267,7 +1403,7 @@ function bind(root, r) {
       if (x0 == null) return;
       const dx = ev.changedTouches[0].clientX - x0, dy = ev.changedTouches[0].clientY - y0;
       x0 = null;
-      if (Math.abs(dx) > 60 && Math.abs(dy) < 45) root.querySelector(`[data-key="${dx < 0 ? "next" : "prev"}"]`)?.click();
+      if (Math.abs(dx) > 60 && Math.abs(dy) < 45) document.querySelector(`[data-key="${dx < 0 ? "next" : "prev"}"]`)?.click();
     }, { passive: true });
   }
   // 標記頁：寫給 agent 的一句話，停手半秒就存（不重畫，游標留在原地）
@@ -1294,18 +1430,18 @@ function bind(root, r) {
   for (const li of root.querySelectorAll("[data-spot]")) li.addEventListener("click", (ev) => {
     if (ev.target.closest("a, button") || !map) return;
     const s = spot(li.dataset.spot);
-    if (s) { map.focus([s.lon, s.lat], { padding: phone() ? 48 : { top: 72, bottom: 72, left: 150, right: 150 }, zoom: 16 }); mapEl.classList.add("is-moved"); if (phone()) window.scrollTo({ top: 0, behavior: "smooth" }); }
+    if (s) { showMap(li); map.focus([s.lon, s.lat], { padding: phone() ? phonePad() : { top: 72, bottom: 72, left: 150, right: 150 }, zoom: 16 }); mapEl.classList.add("is-moved"); }
   });
   for (const b of root.querySelectorAll("[data-route-add]")) b.addEventListener("click", (ev) => {
     ev.preventDefault();
     const id = b.dataset.routeAdd, ids = insertCheapest(r.date, id), i = ids.indexOf(id);
     setRoute(r.date, ids);
     // 加進來的那站在畫面外時（從附近或地點卡加），告訴他排在哪、可以跳過去看
-    if (!b.closest(".tp-reorder")) toast(`加進這天：排在第 ${i + 1} 站${i ? `，${zhName(P[ids[i - 1]])}之後` : ""}`, { label: "看行程表", go: () => { const row = panel.querySelector(`.tp-sched [data-place="${id}"]`); row?.scrollIntoView({ behavior: "smooth", block: "center" }); row?.classList.add("is-flash"); setTimeout(() => row?.classList.remove("is-flash"), 1600); } });
+    if (!b.closest(".tp-reorder")) toast(`加進這天：排在第 ${i + 1} 站${i ? `，${zhName(P[ids[i - 1]])}之後` : ""}`, { label: "看行程表", go: () => { if (phone()) { if (current.card) location.hash = baseHash(current); panelWas = "full"; panelSheet.show("full"); } const row = panel.querySelector(`.tp-sched [data-place="${id}"]`); row?.scrollIntoView({ behavior: "smooth", block: "center" }); row?.classList.add("is-flash"); setTimeout(() => row?.classList.remove("is-flash"), 1600); } });
   });
-  for (const b of root.querySelectorAll("[data-reorder]")) b.addEventListener("click", () => { reorderOn = r.date; track("reorder-open", { date: r.date }); render(); panel.querySelector(".tp-reorder")?.closest(".tp-section")?.scrollIntoView({ block: "start" }); });
+  for (const b of root.querySelectorAll("[data-reorder]")) b.addEventListener("click", () => { reorderOn = r.date; track("reorder-open", { date: r.date }); render(); if (phone()) panelSheet.show("full"); panel.querySelector(".tp-reorder")?.closest(".tp-section")?.scrollIntoView({ block: "start" }); });
   for (const b of root.querySelectorAll("[data-reorder-done]")) b.addEventListener("click", () => { reorderOn = null; render(); });
-  for (const b of root.querySelectorAll("[data-ride]")) b.addEventListener("click", () => showRide(b.dataset.ride));
+  for (const b of root.querySelectorAll("[data-ride]")) b.addEventListener("click", () => showRide(b.dataset.ride, b));
   for (const el of root.querySelectorAll("[data-place]")) {
     el.addEventListener("mouseenter", () => map?.select(el.dataset.place));
     el.addEventListener("mouseleave", () => map?.select(current?.card?.id || null));
@@ -1318,9 +1454,9 @@ addEventListener("keydown", (ev) => {
   if (ev.key === "Escape" && r.card) { location.hash = baseHash(r); return; }
   if ((r.kind === "tour" || r.kind === "mark") && !r.card) {
     const k = ev.key === "ArrowRight" ? "next" : ev.key === "ArrowLeft" ? "prev" : null;
-    if (k) { panel.querySelector(`[data-key="${k}"]`)?.click(); ev.preventDefault(); return; }
+    if (k) { document.querySelector(`[data-key="${k}"]`)?.click(); ev.preventDefault(); return; }
     if (r.kind === "tour" && ev.key === "Escape" && r.ch) { location.hash = `#/city/${r.city}/tour`; return; }
-    if (r.kind === "mark" && ["1", "2", "3", "4"].includes(ev.key)) { panel.querySelectorAll(".tp-deck-nav .tp-mark")[+ev.key - 1]?.click(); return; }
+    if (r.kind === "mark" && ["1", "2", "3", "4"].includes(ev.key)) { document.querySelectorAll(".tp-deck-nav .tp-mark")[+ev.key - 1]?.click(); return; }
   }
   if (r.kind === "day" && (ev.key === "ArrowLeft" || ev.key === "ArrowRight")) {
     const i = T.days.findIndex((d) => d.date === r.date) + (ev.key === "ArrowLeft" ? -1 : 1);
@@ -1337,7 +1473,8 @@ function showMark(r, id) {
   requestAnimationFrame(() => setTimeout(() => moveToMark(r, id, t), 0));
 }
 function moveToMark(r, id, t) {
-  const pad = phone() ? { top: 56, bottom: 64, left: 48, right: 48 } : { top: 80, bottom: 80, left: 110, right: 110 };
+  showMap();
+  const pad = phone() ? phonePad() : { top: 80, bottom: 80, left: 110, right: 110 };
   if (t.kind === "place") { map.select(id, { lon: t.p.lon, lat: t.p.lat, label: zhName(t.p) }); map.focus([t.p.lon, t.p.lat], { padding: pad, zoom: 16 }); }
   else {
     map.showArea(t.kind === "area" ? id : []);
@@ -1347,7 +1484,6 @@ function moveToMark(r, id, t) {
     map.fit(markPts(r.city, id, within), { padding: pad, maxZoom: 16, animate: true });
   }
   mapEl.classList.add("is-moved");
-  if (phone()) window.scrollTo({ top: 0, behavior: "smooth" });
   track("tour-mark", { city: r.city, id });
 }
 
@@ -1415,14 +1551,14 @@ function hotelGroups(r) {
   }
   return groups.map((g) => ({ ids: g.ids, label: g.ids.map((id) => hotelOf(id).shortName).join("\n") })); // 兩間各一行
 }
-function showRide(id) {
+function showRide(id, from) {
   const rd = ridesOn(current?.date).find((x) => x.id === id);
   if (!rd || !map) return;
+  showMap(from);
   map.highlightRide(id); // 這段變紅變粗，別段變淡：一眼看得出是哪一段
-  map.fit(rideGeo(rd).pts, { padding: phone() ? { top: 64, bottom: 68, left: 48, right: 48 } : { top: 72, bottom: 72, left: 96, right: 96 }, maxZoom: 13, animate: true });
+  map.fit(rideGeo(rd).pts, { padding: phone() ? phonePad() : { top: 72, bottom: 72, left: 96, right: 96 }, maxZoom: 13, animate: true });
   mapEl.classList.add("is-moved");
   for (const x of panel.querySelectorAll("[data-ride]")) x.classList.toggle("is-on", x.dataset.ride === id);
-  if (phone()) window.scrollTo({ top: 0, behavior: "smooth" }); // 手機：地圖在上面，捲回去才看得到它動了
 }
 
 // 地圖上固定的兩個控制：自己拖過、縮放過才出現的「回到這一頁的範圍」，和類別顏色的圖例
@@ -1432,20 +1568,30 @@ function mapControls(m) {
   const cats = ["sight", "market", "german", "cafe", "asian", "dining"].filter((c) => E.categories[c]);
   const catName = (c) => (c === "german" && E.categories.austrian ? `${E.categories.german}、${E.categories.austrian}` : E.categories[c]);
   box.innerHTML = `<button type="button" class="tp-mapbtn" data-refit>${icon("rotate-ccw")}回到這一頁</button>
-    <details class="tp-legend"><summary>${icon("info")}圖例</summary><div class="tp-legend-box">
-      <ul class="tp-legend-marks"><li><i class="is-num">3</i>這一頁的站（重要景點、行程表的第幾站）</li><li><i class="is-num is-anchor">1</i>這天的主角</li><li><i class="is-dot"></i>其他地點</li><li><span class="tp-legend-glyph">${icon("house")}</span>飯店</li><li><span class="tp-legend-glyph">${icon("train-front")}</span>車站、機場</li></ul>
+    <details class="tp-legend"><summary aria-label="圖例">${icon("info")}<span>圖例</span></summary><div class="tp-legend-box">
+      <ul class="tp-legend-marks"><li><i class="is-num is-plain">3</i>這一頁的站（重要景點、行程表的第幾站）</li><li><i class="is-num is-anchor">1</i>這天的主角</li><li><i class="is-dot"></i>其他地點</li><li><span class="tp-legend-glyph">${icon("house")}</span>飯店</li><li><span class="tp-legend-glyph">${icon("train-front")}</span>車站、機場</li></ul>
       <ul class="tp-legend-lines"><li><i class="is-route"></i>走路</li><li><i class="is-transit"></i>市區搭車</li><li><i class="is-ride"></i>火車、飛機</li></ul>
       <ul>${cats.map((c) => `<li><i data-cat="${c}"></i>${esc(catName(c))}</li>`).join("")}</ul></div></details>`;
   mapEl.appendChild(box);
-  m.map.on("movestart", (e) => { if (e.originalEvent) mapEl.classList.add("is-moved"); });
+  m.map.on("movestart", (e) => {
+    if (!e.originalEvent) return;
+    mapEl.classList.add("is-moved");
+    // 手機：動地圖就是要看地圖，卡片自己收到最低
+    if (phone() && ["half", "full"].includes(activeSheet().at)) activeSheet().show("peek");
+    box.querySelector(".tp-legend").open = false;
+  });
   // 滾輪和觸控板縮放的 movestart 不一定帶 originalEvent：直接聽
   m.map.getContainer().addEventListener("wheel", () => mapEl.classList.add("is-moved"), { passive: true });
+  // 手機：圖例很長，打開時卡片讓到最低
+  box.querySelector(".tp-legend").addEventListener("toggle", (e) => { if (e.target.open && phone() && activeSheet().at !== "peek") activeSheet().show("peek"); });
   box.querySelector("[data-refit]").addEventListener("click", () => { fitFor = ""; drawMap(current); });
 }
 async function drawMap(r, { refit = true } = {}) {
   // 地圖只建一次：第一次還在建的時候又換畫面，等同一個，不另建一張
-  mapReady ||= createMap(mapEl).then((m) => {
-    m.onSelect = (id) => { if (P[id]) location.hash = cardHash(current, id); };
+  mapReady ||= createMap(mapEl, { locate: true }).then((m) => {
+    m.onSelect = (id) => { if (P[id]) { fromMap = true; location.hash = cardHash(current, id); } };
+    m.onEmpty = () => { if (phone() && current?.card) location.hash = baseHash(current); }; // 手機：點地圖空白的地方關掉地點卡
+    m.onLocateError = () => toast("拿不到現在的位置，看一下手機的設定有沒有讓這個網站用定位");
     mapEl.tripMap = m; // 給檢查工具用：從外面查地圖上畫了什麼
     baseLayer(m);
     mapControls(m);
@@ -1459,8 +1605,10 @@ async function drawMap(r, { refit = true } = {}) {
   const newCard = r.card && r.card.id !== hadCard; // 換了一張卡才移地圖；同一張卡重畫（改順序、標記）不動
   hadCard = r.card?.id || null;
   // 框的時候兩邊留得下一個地點的名字（名字寫在圓的左右，地圖邊緣會切掉它）
-  // 手機：上面留給圖例，下面加上面板圓角蓋住的那一條（--map-cover）
-  const pad = phone() ? { top: 64, bottom: 68, left: 80, right: 80 } : { top: 72, bottom: 72, left: 150, right: r.card ? 520 : 150 };
+  // 手機：上面留給圖例，下面加上卡片蓋住的高度
+  map.setCalm(phone());
+  mapCover();
+  const pad = phone() ? phonePad() : { top: 72, bottom: 72, left: 150, right: r.card ? 520 : 150 };
   if (refit) map.highlightRide(null);
 
   // 這一頁的編號
@@ -1510,9 +1658,13 @@ async function drawMap(r, { refit = true } = {}) {
     const mid = core.length ? { lon: core.reduce((a, p) => a + p.lon, 0) / core.length, lat: core.reduce((a, p) => a + p.lat, 0) / core.length } : hotel;
     pts = [...core.map((p) => [p.lon, p.lat]), ...[hotel, ...marks].filter((s) => s && meters(s, mid) < 15000).map((s) => [s.lon, s.lat])];
   }
-  if (["city", "tour", "mark"].includes(r.kind)) marks = cityStations(r.city).map((st) => ({ id: `st-${st.id}`, kind: "station", lon: st.lon, lat: st.lat, label: stName(st), glyph: icon("train-front") }));
+  if (["city", "tour", "mark"].includes(r.kind)) marks = cityStations(r.city).map((st) => ({ id: `st-${st.id}`, kind: "station", cls: "is-quiet-station", lon: st.lon, lat: st.lat, label: stName(st), glyph: icon("train-front") }));
   map.setMarks(marks);
   map.showHotels(hotelGroups(r));
+  // 手機的地圖平常少寫字（Kyle：「地圖上字很花」）：一天頁只寫主角，城市頁寫前三個重點，導覽和標記頁寫這張講的；放大才寫其他的
+  for (const p of pins) p.named = r.kind === "day" ? p.anchor : typeof p.n === "number" ? p.n <= 3 : true;
+  // 名字前面的城市名拿掉（「紐倫堡皇帝堡」寫「皇帝堡」）：已經在這座城市裡了；點開的地點卡寫全名
+  if (phone()) for (const p of pins) { const c = cityName(P[p.id]?.city).zh; if (p.label.startsWith(c) && [...p.label].length - [...c].length >= 3) p.label = p.label.slice(c.length); }
   map.setPins(pins);
   const g = r.city ? guideOf(r.city) : null;
   const inCity = ["city", "tour", "mark"].includes(r.kind);
@@ -1522,16 +1674,18 @@ async function drawMap(r, { refit = true } = {}) {
   map.showArea(areasOn);
   map.setFeatures(inCity ? featuresOf(r.city) : []);
   map.showFeatures(featuresOn);
-  map.setRoute([...(r.kind === "day" ? [] : trainLines()), ...lines]); // 一天頁只畫這天要搭的車，別天的火車線不畫
+  map.setRoute([...(r.kind === "day" || (phone() && r.kind !== "trip") ? [] : trainLines()), ...lines]); // 一天頁只畫這天要搭的車，別天的火車線不畫；手機的城市頁也不畫
   // 整趟所有的地點；這一頁有編號的不在圖層裡再畫一次
   const pinned = new Set(pins.map((p) => p.id));
   const rank = placeRank();
   map.setPlaces(T.places.filter((p) => !isTrap(p)).map((p) => ({ id: p.id, lon: p.lon, lat: p.lat, name: zhName(p), cat: p.category, interest: interestOf(p.id), rank: rank[p.id] ?? 20 + (5 - (p.googleMaps?.rating || 0)), pinned: pinned.has(p.id) })));
   if (refit) mapEl.classList.remove("is-moved");
+  lastFit = r.kind === "trip" || pts.length ? { pts, maxZoom } : null;
   if (refit) map.fit(pts, { padding: r.kind === "trip" && !phone() ? { top: 80, bottom: 80, left: 80, right: 120 } : pad, maxZoom });
+  if (refit) map.setCloseZoom(r.kind === "trip" ? 13.5 : Math.min(Math.max(map.map.getZoom() + 0.7, 13), 16));
   // 開著地點卡：選中它，地圖移到它；關掉時不動
   map.select(r.card?.id || null, r.card ? { lon: r.card.lon, lat: r.card.lat, label: zhName(r.card) } : null);
-  if (newCard) map.focus([r.card.lon, r.card.lat], { padding: phone() ? { top: 52, left: 48, right: 48, bottom: Math.max(68, mapEl.clientHeight - innerHeight * 0.14 + 12) } : pad });
+  if (newCard) map.focus([r.card.lon, r.card.lat], { padding: pad });
 }
 
 // ---------- 開始 ----------
@@ -1554,11 +1708,18 @@ try { for (const [k, v] of Object.entries((await db?.collection("walk_legs").get
 // 旅途中打開、沒有指定畫面：直接到今天
 if (!location.hash && T.days.some((d) => d.date === today)) location.replace(`#/day/${today}`);
 const toggleBtn = document.querySelector(".tp-maptoggle");
-toggleBtn?.setAttribute("data-check-ignore", "shift:step 捲過地圖之後從下面滑出來，是刻意的動畫");
+toggleBtn?.setAttribute("data-check-ignore", "shift:step 卡片拉到頂時從下面滑出來，是刻意的動畫");
 mapEl.setAttribute("data-check-ignore", "frame:dup-label,frame:clip,shift:step,shift:stable 地圖畫的是面板上同一批城市和地點，名字本來就一樣；地圖範圍外的地名被地圖邊切掉是地圖本來的樣子；地圖每一頁、每次點了地點或 Mark 都移到不同的範圍：上面的飯店、車站圖示跟著縮放換樣子，地圖被移動過時多出「回到這一頁」，圖例往下讓，都是刻意的");
-toggleBtn?.addEventListener("click", () => window.scrollTo({ top: 0, behavior: "smooth" }));
-let lastY = 0;
-addEventListener("scroll", () => { const up = scrollY < lastY - 4, down = scrollY > lastY + 4; if (up || down) toggleBtn?.classList.toggle("is-shown", phone() && up && scrollY > innerHeight * 0.3); lastY = scrollY; }, { passive: true });
+toggleBtn?.addEventListener("click", () => activeSheet().show("peek"));
+// 手機和電腦的版面換了（轉向、拉視窗）：Sheet 開或關，整頁重畫
+const layout = () => {
+  if (phone()) { if (panelSheet.at === "hidden" && !current?.card) panelSheet.show("half", { animate: false }); }
+  panelSheet.enable(phone());
+  cardSheet.enable(phone());
+};
+panelSheet.show("half", { animate: false });
+layout();
+narrow.addEventListener("change", () => { layout(); fitFor = ""; render(); });
 db?.collection("trip_state").onChange((docs) => {
   const cur = docs?.current;
   if (!cur || cur.updatedAt === state.updatedAt) return;

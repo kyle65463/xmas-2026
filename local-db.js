@@ -33,5 +33,15 @@
   } };
   // 資料檔每次都問伺服器有沒有新版（沒變就回 304），推新版之後重新整理就看得到
   const raw = window.fetch.bind(window);
-  window.fetch = (url, opt) => raw(url, typeof url === "string" && /^assets\/.*\.json$/.test(url) ? { cache: "no-cache", ...opt } : opt);
+  window.fetch = (url, opt) => raw(url, typeof url === "string" && /^(\.\.\/)?assets\/.*\.json$/.test(url) ? { cache: "no-cache", ...opt } : opt);
 })();
+
+// 離線：第一次開好之後在背景把整趟存進手機（sw.js）；navigator.storage.persist 請瀏覽器不要自己清掉
+if ("serviceWorker" in navigator) addEventListener("load", async () => {
+  try {
+    await navigator.serviceWorker.register("sw.js");
+    const reg = await navigator.serviceWorker.ready;
+    navigator.storage?.persist?.();
+    setTimeout(() => reg.active?.postMessage("save-photos"), 4000);
+  } catch {}
+});
