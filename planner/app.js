@@ -3,10 +3,10 @@
 // 畫面（網址的 hash）：#/ 整趟、#/city/<城市> 這裡有什麼、#/day/<日期> 一天。任何畫面後面加 /p/<地點>，就在面板旁邊開那個地點的卡，
 // 主畫面不換（像 Google Maps）。頂列一直看得到：城市和每一天。
 // 旅途中（今天在這趟的日期裡）打開沒有指定畫面時，直接到今天。
-import { createMap, arc } from "./map.js?v=870a9204";
-import { icon } from "./icons.js?v=870a9204";
-import { createSheet } from "./sheet.js?v=870a9204";
-import { buildSchedule, showAt, hm, tzOf, offsetOf } from "./schedule.js?v=870a9204";
+import { createMap, arc } from "./map.js?v=f1ebf66f";
+import { icon } from "./icons.js?v=f1ebf66f";
+import { createSheet } from "./sheet.js?v=f1ebf66f";
+import { buildSchedule, showAt, hm, tzOf, offsetOf } from "./schedule.js?v=f1ebf66f";
 
 const base = document.body.dataset.trip || "assets/";
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -789,7 +789,7 @@ function tourEntry(city, g, date) {
 const deepName = (p) => p.deep.name || zhName(p);
 // 地點卡的「深入」：故事、到了現場看什麼（一條可以只有字，也可以有標題和那個細節的照片）、小提醒
 function deepSection(d) {
-  const look = (x) => (typeof x === "string" ? `<li>${nb(x)}</li>` : `<li class="tp-look">${x.photo ? `<span class="tp-photo">${photo(x.photo, "sight", { sizes: "480px", alt: x.title })}</span>` : ""}<b>${esc(x.title)}</b><p>${nb(x.text)}</p></li>`);
+  const look = (x) => (typeof x === "string" ? `<li>${nb(x)}</li>` : `<li class="tp-look">${x.photo ? `<span class="tp-photo" style="aspect-ratio:${x.ratio || 1.5}">${photo(x.photo, "sight", { sizes: "480px", alt: x.title })}</span>` : ""}<b>${esc(x.title)}</b><p>${nb(x.text)}</p></li>`);
   return `<section class="tp-card-sec tp-deep"><h2 class="tp-h3">${icon("book-open")}深入</h2>${d.story ? `<p>${nb(d.story)}</p>` : ""}${d.look?.length ? `<h3 class="tp-deep-k">到了現場看什麼</h3><ol>${d.look.map(look).join("")}</ol>` : ""}${d.tip ? `<p class="tp-deep-tip">${icon("circle-alert")}<span>${nb(d.tip)}</span></p>` : ""}</section>`;
 }
 function aroundSection(a) {
