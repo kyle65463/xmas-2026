@@ -3,10 +3,10 @@
 // 畫面（網址的 hash）：#/ 整趟、#/city/<城市> 這裡有什麼、#/day/<日期> 一天。任何畫面後面加 /p/<地點>，就在面板旁邊開那個地點的卡，
 // 主畫面不換（像 Google Maps）。頂列一直看得到：城市和每一天。
 // 旅途中（今天在這趟的日期裡）打開沒有指定畫面時，直接到今天。
-import { createMap, arc } from "./map.js?v=f1ebf66f";
-import { icon } from "./icons.js?v=f1ebf66f";
-import { createSheet } from "./sheet.js?v=f1ebf66f";
-import { buildSchedule, showAt, hm, tzOf, offsetOf } from "./schedule.js?v=f1ebf66f";
+import { createMap, arc } from "./map.js?v=684ead2f";
+import { icon } from "./icons.js?v=684ead2f";
+import { createSheet } from "./sheet.js?v=684ead2f";
+import { buildSchedule, showAt, hm, tzOf, offsetOf } from "./schedule.js?v=684ead2f";
 
 const base = document.body.dataset.trip || "assets/";
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -1050,7 +1050,7 @@ function dayScreen(r) {
         <div class="tp-dayhead-title"><p class="tp-dayhead-date">${md(date)} ${date === today ? "今天" : `週${esc(day.weekday)}`}・<a href="#/city/${where}">${esc(whereName.zh)}</a>${dayTrip && !/一日遊/.test(dayTitle) ? `<span class="tp-pill">一日遊</span>` : ""}</p><h1>${esc(dayTitle)}</h1></div>
         <a class="tp-daynav" href="${next ? `#/day/${next}` : "#/"}" aria-label="${next ? `後一天 ${md(next)}` : "整趟"}">${icon("chevron-right")}</a>
       </div>
-      ${guideOf(where)?.tour ? tourEntry(where, guideOf(where), date) : ""}
+      ${guideOf(where)?.tour && !reordering ? tourEntry(where, guideOf(where), date) : ""}
       <div class="tp-dayhead-meta">
         <span>${icon(WEATHER_ICON[day.weatherIcon] || "cloud")}${esc(day.weatherDesc)}，${day.tempMin} 到 ${day.tempMax}°C</span>
         ${day.rainProb >= 30 ? `<span>${icon("umbrella")}下雨機率 ${day.rainProb}%</span>` : ""}

@@ -876,8 +876,11 @@ span.tp-ob.tp-ob.is-start { margin-left: -0.62em; }
 .tp-read-entry-text span { opacity: 0.8; }
 .tp-read-entry > .tp-icon { width: 18px; height: 18px; }
 .tp-guide-go-k { margin-top: var(--s1); font-size: var(--fs-small); font-weight: 600; color: var(--ink-2); }
-.tp-guide-go-on { display: flex; flex-wrap: wrap; gap: var(--s2); }
-.tp-guide-go-on .tp-chip { height: 36px; color: var(--ink); }
+/* 一排左右滑，滑到面板邊緣才切掉，看得出後面還有；折成幾排會把行程往下推 */
+.tp-guide-go-on { display: flex; gap: var(--s2); overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; margin: 0 calc(-1 * var(--s7)); padding: 0 var(--s7); }
+.tp-guide-go-on::-webkit-scrollbar { display: none; }
+@media (max-width: 860px) { .tp-guide-go-on { margin: 0 calc(-1 * var(--s4)); padding: 0 var(--s4); } }
+.tp-guide-go-on .tp-chip { flex: none; height: 36px; color: var(--ink); }
 .tp-area-swatch { width: 14px; height: 14px; margin-top: 4px; border-radius: 4px; background: var(--area); opacity: 0.8; }
 .tp-read-back { display: inline-flex; align-items: center; gap: 2px; font-size: var(--fs-small); font-weight: 600; color: var(--ink-2); text-decoration: none; }
 .tp-read-back .tp-icon { width: 16px; height: 16px; }
