@@ -3,10 +3,10 @@
 // 畫面（網址的 hash）：#/ 整趟、#/city/<城市> 這裡有什麼、#/day/<日期> 一天。任何畫面後面加 /p/<地點>，就在面板旁邊開那個地點的卡，
 // 主畫面不換（像 Google Maps）。頂列一直看得到：城市和每一天。
 // 旅途中（今天在這趟的日期裡）打開沒有指定畫面時，直接到今天。
-import { createMap, arc } from "./map.js?v=954a5b4a";
-import { icon } from "./icons.js?v=954a5b4a";
-import { createSheet } from "./sheet.js?v=954a5b4a";
-import { buildSchedule, showAt, hm, tzOf, offsetOf } from "./schedule.js?v=954a5b4a";
+import { createMap, arc } from "./map.js?v=870a9204";
+import { icon } from "./icons.js?v=870a9204";
+import { createSheet } from "./sheet.js?v=870a9204";
+import { buildSchedule, showAt, hm, tzOf, offsetOf } from "./schedule.js?v=870a9204";
 
 const base = document.body.dataset.trip || "assets/";
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -338,6 +338,12 @@ function renderCard(r) {
     else cardSheet.refresh();
     if (panelSheet.at !== "hidden") { panelWas = panelSheet.at; panelSheet.show("hidden"); }
   }
+  if (toDeep === p.id) {
+    if (phone()) cardSheet.show("full");
+    const deep = cardEl.querySelector(".tp-deep"), head = phone() ? cardEl.querySelector(".tp-sheet-head")?.offsetHeight || 0 : 0;
+    if (deep) cardEl.scrollTop += deep.getBoundingClientRect().top - cardEl.getBoundingClientRect().top - head - 12;
+  }
+  toDeep = null;
   fromMap = false;
 }
 function closeCard() {
@@ -347,6 +353,7 @@ function closeCard() {
 }
 
 // ---------- 手機的 Sheet（model.md）：面板和地點卡各一張，蓋在鋪滿的地圖上 ----------
+let toDeep = null; // 從導覽入口點了哪個地點：地點卡開到「深入」那一段
 let fromMap = false, panelWas = "half";
 const safe = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--safe-px")) || 0;
 const part = (el, sel) => el.querySelector(sel)?.offsetHeight || 0;
@@ -524,7 +531,7 @@ function placeCard(p, r) {
       ${r.kind === "day" ? (routeFor(r.date).includes(p.id) ? `<button type="button" class="tp-card-route" data-route-remove="${p.id}">${icon("x")}從 ${md(r.date)} 的行程表拿掉</button>` : `<button type="button" class="tp-card-route is-add" data-route-add="${p.id}">${icon("plus")}加進 ${md(r.date)} 的行程表</button>`) : ""}
       ${on.length ? `<p class="tp-card-on">${icon("calendar-clock")}排在 ${on.map((x) => `<a href="#/day/${x.date}/p/${p.id}">${md(x.date)} 第 ${x.n} 站</a>`).join("、")}${interestOf(p.id) === "skip" ? "；你們標了沒興趣，重排時拿掉" : ""}</p>` : `<p class="tp-card-on is-free">${icon("calendar-clock")}還沒排進哪一天</p>`}
       <p class="tp-card-intro">${nb(p.whyGo || p.intro || p.oneLiner)}</p>
-      ${p.deep ? `<section class="tp-card-sec tp-deep"><h2 class="tp-h3">${icon("book-open")}深入</h2>${p.deep.story ? `<p>${nb(p.deep.story)}</p>` : ""}${p.deep.look?.length ? `<h3 class="tp-deep-k">到了現場看什麼</h3><ol>${p.deep.look.map((x) => `<li>${nb(x)}</li>`).join("")}</ol>` : ""}${p.deep.tip ? `<p class="tp-deep-tip">${icon("circle-alert")}<span>${nb(p.deep.tip)}</span></p>` : ""}</section>` : ""}
+      ${p.deep ? deepSection(p.deep) : ""}
       ${p.whyGo && p.intro ? `<p class="tp-card-more">${esc(p.intro)}</p>` : ""}
       ${p.howLong || p.bestTime || byText(p.recommendedBy) ? `<ul class="tp-card-meta">${p.howLong ? `<li>${icon("clock")}<span>待 ${esc(p.howLong)}</span></li>` : ""}${p.bestTime ? `<li>${icon("sun")}<span>${esc(p.bestTime)}</span></li>` : ""}${byText(p.recommendedBy) ? `<li>${icon("sparkles")}<span>${esc(byText(p.recommendedBy))}</span></li>` : ""}</ul>` : ""}
       <div class="tp-facts">${facts}</div>
@@ -770,12 +777,20 @@ function markPts(city, id, within) {
   const near = pts.filter(([x, y]) => x > x0 - dx && x < x1 + dx && y > y0 - dy && y < y1 + dy);
   return near.length ? near : pts;
 }
-function tourEntry(city, g) {
-  const chs = g.tour.chapters, groups = Object.keys(GROUPS).filter((k) => chs.some((c) => c.group === k));
-  return `<a class="tp-read-entry" href="#/city/${city}/tour" data-feedback-label="導覽入口">
-    <span class="tp-photo">${photo(g.hero, "sight", { sizes: "160px" })}</span>
-    <span class="tp-read-entry-text"><span class="tp-read-entry-k">${icon("book-open")}${esc(cityName(city).zh)}導覽・${slideCount(chs)} 張・約 ${tourMin(chs)} 分鐘</span><b>${groups.map((k) => `<span class="tp-nb">${GROUPS[k][0]}</span>`).join("、")}</b><span>一次看一張，地圖跟著移到那張講的地方</span></span>
-    ${icon("chevron-right")}</a>`;
+// 導覽的入口：一天頁的標題下面和城市頁的照片下面都放。date：那一天排到、有「深入」的地點各一顆，點了直接開到地點卡的那一段
+function tourEntry(city, g, date) {
+  const chs = g.tour.chapters;
+  const deep = date ? routeFor(date).map((id) => P[id]).filter((p) => p?.deep) : g.highlights.filter((p) => p.deep);
+  const base = date ? { kind: "day", date } : { kind: "city", city };
+  return `<nav class="tp-guide-go" aria-label="${esc(cityName(city).zh)}導覽" data-feedback-label="導覽入口">
+    <a class="tp-read-entry" href="#/city/${city}/tour">${icon("book-open")}<span class="tp-read-entry-text"><b>${esc(cityName(city).zh)}導覽</b><span>${slideCount(chs)} 張・約 ${tourMin(chs)} 分鐘，在路上先看</span></span>${icon("chevron-right")}</a>
+    ${deep.length ? `<p class="tp-guide-go-k">到了現場，站在前面看</p><div class="tp-guide-go-on">${deep.map((p) => `<a class="tp-chip" href="${cardHash(base, p.id)}" data-deep="${p.id}" data-check-ignore="frame:dup-label 地點的名字，下面的行程表也有">${icon("map-pin")}${esc(deepName(p))}</a>`).join("")}</div>` : ""}</nav>`;
+}
+const deepName = (p) => p.deep.name || zhName(p);
+// 地點卡的「深入」：故事、到了現場看什麼（一條可以只有字，也可以有標題和那個細節的照片）、小提醒
+function deepSection(d) {
+  const look = (x) => (typeof x === "string" ? `<li>${nb(x)}</li>` : `<li class="tp-look">${x.photo ? `<span class="tp-photo">${photo(x.photo, "sight", { sizes: "480px", alt: x.title })}</span>` : ""}<b>${esc(x.title)}</b><p>${nb(x.text)}</p></li>`);
+  return `<section class="tp-card-sec tp-deep"><h2 class="tp-h3">${icon("book-open")}深入</h2>${d.story ? `<p>${nb(d.story)}</p>` : ""}${d.look?.length ? `<h3 class="tp-deep-k">到了現場看什麼</h3><ol>${d.look.map(look).join("")}</ol>` : ""}${d.tip ? `<p class="tp-deep-tip">${icon("circle-alert")}<span>${nb(d.tip)}</span></p>` : ""}</section>`;
 }
 function aroundSection(a) {
   const rows = [
@@ -922,11 +937,11 @@ function cityScreen({ city }) {
       <span class="tp-photo">${photo(g.hero, "sight", { eager: true, alt: name.zh })}</span>
       <div class="tp-guide-hero-text"><h1>${esc(name.zh)}<small>${esc(name.de)}</small></h1><p><span class="tp-guide-sub">${esc(sub)}</span>${hotels.length ? `<span class="tp-guide-hotel">${icon("bed-double")}${hotels.map(esc).join("、")}</span>` : ""}</p></div>
     </header>
+    ${g.tour ? tourEntry(city, g) : ""}
     <section class="tp-section">
       <p class="tp-guide-intro">${esc(g.intro)}</p>
       ${g.special.length ? `<ul class="tp-guide-special">${g.special.map((x) => `<li>${icon("sparkles")}<span>${esc(x)}</span></li>`).join("")}</ul>` : ""}
     </section>
-    ${g.tour ? tourEntry(city, g) : ""}
     <section class="tp-section">
       <div class="tp-section-head"><h2 class="tp-h2">重要景點</h2><span class="tp-h2-note">標了 ${marked} / ${g.highlights.length}</span><a class="tp-btn-sm" href="#/city/${city}/mark/${g.highlights.find((p) => !interestOf(p.id))?.id || g.highlights[0]?.id}">${icon("layers")}一個一個標</a></div>
       <p class="tp-guide-ask">${g.provisional ? "完整的介紹還在寫，先放評價最高的。" : ""}號碼是推薦的順序，和地圖上的一樣。每個地方標想不想去，我照著重排行程。</p>
@@ -1035,6 +1050,7 @@ function dayScreen(r) {
         <div class="tp-dayhead-title"><p class="tp-dayhead-date">${md(date)} ${date === today ? "今天" : `週${esc(day.weekday)}`}・<a href="#/city/${where}">${esc(whereName.zh)}</a>${dayTrip && !/一日遊/.test(dayTitle) ? `<span class="tp-pill">一日遊</span>` : ""}</p><h1>${esc(dayTitle)}</h1></div>
         <a class="tp-daynav" href="${next ? `#/day/${next}` : "#/"}" aria-label="${next ? `後一天 ${md(next)}` : "整趟"}">${icon("chevron-right")}</a>
       </div>
+      ${guideOf(where)?.tour ? tourEntry(where, guideOf(where), date) : ""}
       <div class="tp-dayhead-meta">
         <span>${icon(WEATHER_ICON[day.weatherIcon] || "cloud")}${esc(day.weatherDesc)}，${day.tempMin} 到 ${day.tempMax}°C</span>
         ${day.rainProb >= 30 ? `<span>${icon("umbrella")}下雨機率 ${day.rainProb}%</span>` : ""}
@@ -1284,6 +1300,7 @@ new ResizeObserver(([e]) => { const w = Math.round(e.contentRect.width); if (w !
 
 // ---------- 互動 ----------
 function bind(root, r) {
+  for (const a of root.querySelectorAll("[data-deep]")) a.addEventListener("click", () => { toDeep = a.dataset.deep; });
   const openMore = () => { if (r.kind !== "day") return; moreOn = r.date; root.querySelector(".tp-tiles.is-short")?.classList.remove("is-short"); root.querySelector("[data-more]")?.remove(); };
   root.querySelector("[data-more]")?.addEventListener("click", openMore);
   for (const b of root.querySelectorAll("[data-filter]")) {
@@ -1427,6 +1444,10 @@ function bind(root, r) {
     toast(`從這天拿掉了「${zhName(P[id])}」`, { label: "復原", go: () => setRoute(r.date, was) });
   });
   // 行程表的飯店、車站那一列：點了地圖移過去
+  for (const b of root.querySelectorAll('[data-spot]:not([data-spot=""]) .tp-s-body')) {
+    b.tabIndex = 0; b.setAttribute("role", "button");
+    b.addEventListener("keydown", (ev) => { if (ev.target === b && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); b.click(); } });
+  }
   for (const li of root.querySelectorAll("[data-spot]")) li.addEventListener("click", (ev) => {
     if (ev.target.closest("a, button") || !map) return;
     const s = spot(li.dataset.spot);
